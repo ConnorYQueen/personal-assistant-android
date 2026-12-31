@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand">#2B3FD6</color>
+    <color name="page">#F3F5FC</color>
+    <color name="card">#FFFFFF</color>
+    <color name="ink">#141A33</color>
+    <color name="quiet">#5A6282</color>
+    <color name="line">#DDE2F1</color>
+    <color name="accent">#2B3FD6</color>
+    <color name="on_accent">#FFFFFF</color>
+    <color name="soft">#E2E7FD</color>
+    <color name="good">#1B7F4F</color>
+    <color name="warn">#A85A00</color>
+    <bool name="light">true</bool>
+</resources>

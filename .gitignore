@@ -1,0 +1,35 @@
+# Builds and downloads
+build/
+.gradle/
+.kotlin/
+node_modules/
+*.apk
+*.aab
+previous/
+voice-samples.html
+
+# Fetched by scripts/fetch-models.sh
+android/app/libs/*.aar
+android/app/src/main/assets/hearing/
+android/app/src/main/assets/voices/fast/*
+!android/app/src/main/assets/voices/fast/LICENSE.txt
+android/app/src/main/assets/voices/slow/*
+!android/app/src/main/assets/voices/slow/LICENSE.txt
+!android/app/src/main/assets/voices/slow/lexicon-more.txt
+
+# Machine settings, keys and test output. Never commit these.
+local.properties
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+signing.properties
+.env
+.env.*
+evals/last-run-*.json
+
+# Signing and server settings
+hub.json
+tls.key
+tls.crt
