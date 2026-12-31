@@ -9,7 +9,11 @@ export const answered = (said) => {
 };
 
 /** Goes with everything the owner says. The test conversations in evals/ send it too. */
-export const STYLE = '\n\n[This is spoken out loud. Do the whole job before you answer, without announcing steps. Then say only the result or the one thing you need to know, in one or two short, friendly sentences. Don\u2019t mention tools, tasks, agents or what you didn\u2019t change.]';
+export const STYLE = '\n\n[The phone reads your written reply out loud, so always answer in text, never with an audio file. Do the whole job before you answer, without announcing steps. Then say only the result or the one thing you need to know, in one or two short, friendly sentences. Don\u2019t mention tools, tasks, agents or what you didn\u2019t change.]';
+
+/** Sent when a reply has no words in it, such as an answer the agent recorded as a sound file, which the phone can't play. */
+const AGAIN = 'Your last reply had no written words, so I heard nothing. Write that same answer as text now. Don\u2019t do or repeat any action.';
+const BLANK = 'I finished, but my answer came back empty. Ask me how it went before you try it again.';
 
 export function createNod({ nodUrl, nodToken, pollMs = 350, timeoutMs = 150_000, restMs = 30 * 60_000 }) {
   const call = async (path, body, method = body ? 'POST' : 'GET') => {
@@ -81,7 +85,7 @@ export function createNod({ nodUrl, nodToken, pollMs = 350, timeoutMs = 150_000,
    * Resolves with { text } to say, or { joined } when a request that is still being followed took this message in.
    * more: the agent is still working, and rest(tell) passes on each later report until it is done.
    */
-  const ask = async (text, { signal, progress = () => {}, zone, said, heard, photos = [] } = {}) => {
+  const ask = async (text, { signal, progress = () => {}, zone, said, heard, photos = [], again = false } = {}) => {
     // The agent runs on UTC unless told otherwise. It follows the phone, so times are right while travelling too.
     if (zone && zone !== lastZone) await call('/api/preferences', { timeZone: zone }, 'PATCH').then(() => { lastZone = zone; }, () => {});
     // Which version of each task there was before, to tell which ones this request changes.
@@ -130,6 +134,8 @@ export function createNod({ nodUrl, nodToken, pollMs = 350, timeoutMs = 150_000,
         && (OPEN.has(task.status) || (task.finishMessageId && task.finishMessageId !== last?.id && !told.has(task.finishMessageId) && !passed.has(task.finishMessageId)))).map(({ id }) => id);
       if (last) passed.add(last.id);
       if (tasks.length) return { text: chatter(spoken(last)) ? '' : spoken(last), ...(last && told.has(last.id) && { said: true }), more: true, rest: (tell) => reports(tasks, signal, tell) };
+      const blank = !last && turn.status === 'succeeded' && state.messages.some((message) => message.role === 'assistant' && message.turnId === turnId && !old.has(message.id) && !message.text?.trim());
+      if (blank) return { text: BLANK, blank };
       const answer = { text: spoken(last) ?? (turn.status === 'succeeded' ? 'Done.' : turn.status === 'waiting' ? 'Should I go on?' : FAILED) };
       if (last && told.has(last.id)) answer.said = true;
       return answer;
@@ -139,10 +145,14 @@ export function createNod({ nodUrl, nodToken, pollMs = 350, timeoutMs = 150_000,
       try { return await watch(Date.now() + ms, signal, every, look); } finally { following.delete(turnId); }
     };
     const answer = await follow(timeoutMs, pollMs);
-    if (answer) return answer;
+    // The work itself went fine, so a problem with asking for the words must not sound as if it failed.
+    const written = () => ask(AGAIN, { signal, progress, zone, again: true }).catch((error) => { if (signal?.aborted) throw error; return { text: BLANK }; });
+    if (answer?.blank && !again) return written();
+    if (answer) return { ...answer, blank: undefined };
     // The owner has waited long enough for a first answer, but the work isn't lost.
     return { text: 'This is taking a while. I\u2019ll tell you when it\u2019s done.', more: true, rest: async (tell) => {
-      const late = await follow(restMs, pollMs * 3);
+      let late = await follow(restMs, pollMs * 3);
+      if (late?.blank && !again) late = await written();
       if (!late) return tell(STILL, false);
       tell(late.joined || late.said ? '' : late.text, Boolean(late.more));
       await late.rest?.(tell);

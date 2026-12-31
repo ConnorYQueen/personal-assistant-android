@@ -131,9 +131,9 @@ object Handy {
             audio.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(what.percent * most / 100f), 0); "Volume is at ${what.percent} percent."
         }
         Do.Battery -> context.getSystemService(BatteryManager::class.java).let { "Your battery is at ${it.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)} percent${if (it.isCharging) " and charging" else ""}." }
-        Do.Song -> Notices.playing(context)?.let { "This is $it." } ?: throw Refused(if (Notices.allowed(context)) "Nothing is playing that I can name." else "To name songs I need notification access. Turn it on in my Settings, under Notifications.")
+        Do.Song -> Notices.playing(context)?.let { "This is $it." } ?: throw Refused(if (Notices.allowed(context)) "Nothing is playing that I can name." else "To name songs I need notification access. Turn it on in my Settings, under Alerts.")
         is Do.Note -> { Memory.jot(what.text); "Saved to your notes." }
-        Do.Notes -> Memory.notes.let { list -> if (list.isEmpty()) "You have no notes." else list.take(8).joinToString(". ") { it.text.trimEnd('.') } + "." + if (list.size > 8) " The rest is in Settings, under Memory." else "" }
+        Do.Notes -> Memory.notes.let { list -> if (list.isEmpty()) "You have no notes." else list.take(8).joinToString(". ") { it.text.trimEnd('.') } + "." + if (list.size > 8) " The rest is in Settings, under Privacy." else "" }
         is Do.Missed -> Notices.tell(context, what.from, what.all)
         is Do.Reply -> Notices.replyLast(context, what.to, what.text, live)
         Do.Shot -> { (YorkService.current ?: throw Refused("Turn on Personal Assistant in Accessibility first.")).actions.shoot(); "Took a screenshot. If the app allows it, you'll find it in your gallery." }
@@ -162,7 +162,7 @@ object Handy {
     @Synchronized private fun keep(list: List<Bell>) { Store.bells = JSONArray(list.map { JSONObject().put("id", it.id).put("at", it.at).put("alarm", it.alarm) }).toString() }
 
     private fun set(context: Context, at: Long, alarm: Boolean) {
-        if (!Setup.has(context, Manifest.permission.POST_NOTIFICATIONS)) throw Refused("I need notifications to ring. Allow them in my Settings, under Timed tasks.")
+        if (!Setup.has(context, Manifest.permission.POST_NOTIFICATIONS)) throw Refused("I need notifications to ring. Allow them in my Settings, under Alerts.")
         if (!context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()) throw Refused("I can't ring on time until you finish the Stay connected step in my Settings.")
         val bell = Bell(Store.nextTaskId(), at, alarm)
         if (bells().size >= 20) throw Refused("There are already 20 timers and alarms. Cancel some first.")

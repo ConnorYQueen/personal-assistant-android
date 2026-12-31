@@ -64,6 +64,6 @@ object Here {
         val answer = JSONObject().put("localTime", now.toLocalDateTime().withNano(0).toString()).put("timeZone", now.zone.id)
         if (place != null) return answer.put("city", place.name.ifEmpty { "unknown" }).put("latitude", place.latitude).put("longitude", place.longitude).put("minutesAgo", (System.currentTimeMillis() - Store.hereAt) / 60_000)
         Store.place?.let { answer.put("chosenCity", it.name) }
-        return answer.put("location", if (allowed(context)) "The phone couldn't tell where it is. Location may be off." else "Not allowed. The owner can allow it in the app's Settings, under Location.")
+        return answer.put("location", if (allowed(context)) "The phone couldn't tell where it is. Location may be off." else "Not allowed. The owner can allow it in the app's Settings, under Privacy.")
     }
 }

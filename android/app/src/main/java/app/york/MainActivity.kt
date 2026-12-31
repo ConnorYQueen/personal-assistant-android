@@ -105,7 +105,7 @@ object Chat {
             Memory.run(memory, if (Store.direct && Store.modelReady) { text -> service.brain.write(Memory.RESTYLE, text, live) } else null)
         }
         if (timed != null) {
-            val answer = try { Tasks.save(app, timed).let { "OK. ${it.whenText()}: ${it.ask}." + it.problem() + (it.event?.let { event -> Events.trouble(app, event) }.orEmpty()) + if (Setup.has(app, Manifest.permission.POST_NOTIFICATIONS)) "" else " Allow notifications in Settings under Timed tasks, so I can tell you about it." } } catch (error: Refused) { error.message!! }
+            val answer = try { Tasks.save(app, timed).let { "OK. ${it.whenText()}: ${it.ask}." + it.problem() + (it.event?.let { event -> Events.trouble(app, event) }.orEmpty()) + if (Setup.has(app, Manifest.permission.POST_NOTIFICATIONS)) "" else " Allow notifications in Settings under Alerts, so I can tell you about it." } } catch (error: Refused) { error.message!! }
             add(false, answer); Speaker.say(app, answer); return
         }
         if (Rules.asksProgress(asked)) {
@@ -123,7 +123,7 @@ object Chat {
     private fun aboutPhotos(app: Context, service: YorkService, mine: Line, heard: String, asked: String, aloud: Boolean) {
         if (app.getSystemService(android.app.KeyguardManager::class.java).isDeviceLocked) return answer(app, Lookup.LOCKED, aloud = false)
         if (Store.paused) { add(false, "${Store.name} is stopped. Tap Let ${Store.name} work again first."); return }
-        if (!Status.canThink) return answer(app, if (Status.ready || Store.direct) "I need a model that can see before I can look at photos. You can choose one in Settings, under Brain." else "I'm not connected right now, so I can't look at that yet. Try again in a moment.", aloud = false)
+        if (!Status.canThink) return answer(app, if (Status.ready || Store.direct) "I need a model that can see before I can look at photos. You can choose one in Settings, under Setup." else "I'm not connected right now, so I can't look at that yet. Try again in a moment.", aloud = false)
         // The question goes out by itself once they're open. If none of them opens, that has been said already.
         if (Photos.opening > 0) { val live = Store.untilDropped(); return Photos.whenOpen { if (live() && Photos.picked.isNotEmpty()) aboutPhotos(app, service, mine, heard, asked, aloud) } }
         val photos = Photos.take(); mine.photos = photos.map { it.small }
@@ -136,7 +136,8 @@ object Chat {
     private fun smallTalk(app: Context, service: YorkService, spoken: Spoken, asked: String): Boolean {
         if (!Store.local || spoken !is Spoken.Ask || Trial.running != null || busy || service.busy || Approvals.pending != null || waited > android.os.SystemClock.elapsedRealtime()) return false
         if (!Smalltalk.fits(asked, Local.talking, service.actions.appNames())) return false
-        return Local.ready || false.also { Local.warm(app) }
+        if (!Local.ready) Local.warm(app)
+        return Local.ready || Local.coming
     }
 
     private var talked = 0L

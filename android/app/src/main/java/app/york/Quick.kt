@@ -85,7 +85,7 @@ object Quick {
         What.TIME -> "It's ${now.format(DateTimeFormatter.ofPattern(if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm a", Locale.US))}."
         What.DATE -> "It's ${now.format(DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy", Locale.US))}."
         What.WHERE -> Here.place(context)?.let { if (it.name.isEmpty()) "I have your location, but I couldn't look up the city's name." else (if (System.currentTimeMillis() - Store.hereAt > 3_600_000) "I last saw this phone in or near " else "You're in or near ") + "${it.name.substringBeforeLast(',')}." } ?: throw Refused(Lookup.nowhere(context))
-        What.CALLER -> if (!Calls.allowed(context)) throw Refused("I can't see your calls yet. Allow it in my Settings, under Calls.") else (Calls.current(context) ?: Calls.last(context))?.let(Calls::say) ?: "Nobody has called."
+        What.CALLER -> if (!Calls.allowed(context)) throw Refused("I can't see your calls yet. Allow it in my Settings, under Alerts.") else (Calls.current(context) ?: Calls.last(context))?.let(Calls::say) ?: "Nobody has called."
         What.WEATHER -> Lookup.weather(context, found.text)
         What.RUNDOWN -> HeadsUp.rundown(context)
         What.PACKAGES -> HeadsUp.tracked(bills = false) ?: "I haven't seen any packages in your notifications."

@@ -51,7 +51,7 @@ class Actions(private val service: YorkService) {
     /** Opens one page of the phone's own settings and reads it. It can only scroll there: taps and typing never work in Settings, because no app in it can be allowed. */
     private fun settings(page: String, keep: Boolean, live: () -> Boolean): JSONObject {
         unlocked()
-        if (!Store.readsSettings) throw Refused("The owner hasn't let ${Store.name} read the phone's settings. They can turn on \"Read phone settings\" in the app's Settings, under Your phone.")
+        if (!Store.readsSettings) throw Refused("The owner hasn't let ${Store.name} read the phone's settings. They can turn on \"Read phone settings\" in the app's Settings, under Privacy.")
         val intent = android.content.Intent(Device.pages[page] ?: throw Refused("That settings page can't be opened. Use one of: ${Device.pages.keys.joinToString(", ")}."))
         notWhileAsking(); closeShade()
         val home = service.packageManager.resolveActivity(intent, android.content.pm.PackageManager.MATCH_SYSTEM_ONLY or android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName?.takeIf { it != "android" } ?: throw Refused("This phone doesn't have that settings page.")

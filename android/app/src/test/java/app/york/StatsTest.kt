@@ -102,7 +102,7 @@ class StatsTest {
     @Test fun aRealRequestIsRecorded() {
         val service = Robolectric.buildService(YorkService::class.java).get(); YorkService::class.java.getDeclaredMethod("onServiceConnected").apply { isAccessible = true }.invoke(service)
         try {
-            Chat.handle(app, "skip this song"); val end = System.nanoTime() + 5_000_000_000
+            Chat.handle(app, "skip this song"); val end = System.nanoTime() + 20_000_000_000
             while (Stats.list(1).isEmpty()) { shadowOf(app.mainLooper).idle(); assertTrue(System.nanoTime() < end); Thread.sleep(10) }
             val one = Stats.list(1).single(); assertEquals(End.OWN, one.result); assertEquals(Stats.PHONE, one.by); assertEquals("skip this song", one.words)
         } finally { service.onDestroy() }

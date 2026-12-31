@@ -134,7 +134,7 @@ object Lookup {
         (0 until all.length()).map { all.getJSONObject(it) }.map { Place(listOf(it.optString("name"), it.optString("admin1"), it.optString("country_code")).filter(String::isNotBlank).distinct().joinToString(", "), it.getDouble("latitude"), it.getDouble("longitude"), it.optString("country")) }
     }.orEmpty()
 
-    fun nowhere(context: Context) = if (Here.allowed(context)) "I couldn't find out where this phone is. Check that Location is turned on." else "I don't know where you are yet. Allow it in my Settings, under Location."
+    fun nowhere(context: Context) = if (Here.allowed(context)) "I couldn't find out where this phone is. Check that Location is turned on." else "I don't know where you are yet. Allow it in my Settings, under Privacy."
 
     /** "miami florida" is searched as "miami", and Florida picks which one. */
     fun named(name: String, search: (String) -> List<Place> = ::places): Place {
@@ -153,7 +153,7 @@ object Lookup {
     fun weather(context: Context, text: String): String {
         val place = Quick.place(text)?.let { named(it) }
             // Anyone nearby can ask a locked phone, so it gives away where it is only if the owner agreed to that.
-            ?: (if (context.getSystemService(android.app.KeyguardManager::class.java).isDeviceLocked && !Store.lockedHere) Store.place ?: throw Refused("Unlock the phone, or choose a place for the weather in Settings, under While locked.") else null)
+            ?: (if (context.getSystemService(android.app.KeyguardManager::class.java).isDeviceLocked && !Store.lockedHere) Store.place ?: throw Refused("Unlock the phone, or choose a place for the weather in Settings, under Privacy.") else null)
             ?: Here.place(context) ?: Store.place ?: throw Refused(nowhere(context))
         val fahrenheit = Locale.getDefault().country in setOf("US", "BS", "BZ", "KY", "LR", "PW", "FM", "MH")
         val said = get("https://api.open-meteo.com/v1/forecast", "latitude" to "${place.latitude}", "longitude" to "${place.longitude}", "current" to "temperature_2m,weather_code",

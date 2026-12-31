@@ -3,6 +3,7 @@ package app.york
 import android.app.Activity
 import android.content.Intent
 import android.view.MotionEvent
+import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -47,7 +48,49 @@ class ScreensTest {
         buttons(main).first { it.text == "Continue setup" }.performClick()
         assertEquals(SettingsActivity::class.java.name, shadowOf(main).nextStartedActivity.component?.className)
         val settings = texts(Robolectric.buildActivity(SettingsActivity::class.java).setup().get().window.decorView)
-        listOf("Pair with your server", "Turn on Personal Assistant in Accessibility", "Apps Personal Assistant may use", "Hands-free listening").forEach { assertTrue(it, it in settings) }
+        listOf("Add your own API key", "Turn on Personal Assistant in Accessibility", "Setup", "Voice", "Look", "Apps", "Alerts", "Privacy", "Runs on").forEach { assertTrue(it, it in settings) }
+    }
+
+    private fun saved() = app.getSharedPreferences("york", android.content.Context.MODE_PRIVATE)
+    private fun settings() = Robolectric.buildActivity(SettingsActivity::class.java).setup().get()
+
+    private fun open(screen: SettingsActivity, tab: String) { Fixtures.find(screen.window.decorView) { it is android.widget.TextView && it.text.toString() == tab && it.hasOnClickListeners() }!!.performClick() }
+
+    @Test fun everySettingIsUnderATab() {
+        val screen = settings(); val seen = LinkedHashMap<String, List<String>>()
+        for (tab in listOf("Setup", "Voice", "Look", "Apps", "Alerts", "Privacy")) { open(screen, tab); seen[tab] = texts(screen.window.decorView) }
+        mapOf("Setup" to listOf("Turn on Personal Assistant in Accessibility", "Runs on", "Chat using the model on this phone", "Diagnostics"), "Voice" to listOf("Name", "Hands-free listening", "Wake phrase", "Voice licenses", "Show questions as text"),
+            "Look" to listOf("How it looks", "Personality", "Kick your icons"), "Apps" to listOf("Apps Personal Assistant may use", "Phone's calendar"), "Alerts" to listOf("Timed tasks", "Read notifications", "Who is calling") + HeadsUp.Kind.entries.map { it.label },
+            "Privacy" to listOf("Memory and personality", "Your city", "Your phone number", "Read phone settings", "Safety") + Lookup.Kind.entries.map { it.label }).forEach { (tab, wanted) -> wanted.forEach { assertTrue("$it under $tab", it in seen[tab]!!) } }
+        assertFalse("Wake phrase" in seen["Setup"]!!)
+        // Changing a setting or turning the phone doesn't send the owner back to the first tab.
+        Status.changed(); shadowOf(android.os.Looper.getMainLooper()).idle(); assertTrue("Your city" in texts(screen.window.decorView))
+        val kept = Bundle(); Robolectric.buildActivity(SettingsActivity::class.java).setup().let { open(it.get(), "Look"); it.saveInstanceState(kept) }
+        assertTrue("How it looks" in texts(Robolectric.buildActivity(SettingsActivity::class.java).setup(kept).get().window.decorView))
+    }
+
+    @Test fun aNewPhoneStartsWithItsOwnersKey() {
+        saved().edit().clear().commit()
+        assertTrue(Store.direct); assertFalse(Store.providerChosen); assertFalse(Store.modelReady); assertEquals("No API key yet", Status.note)
+        val screen = settings(); val shown = texts(screen.window.decorView)
+        assertTrue("A model, with your own API key" in shown); assertTrue("Choose one" in shown); assertFalse("Pair with your server" in shown)
+        // The provider is picked, and what it gets is explained, before a key is asked for.
+        var row: View? = Fixtures.find(screen.window.decorView) { it is android.widget.TextView && it.text.toString() == "Add your own API key" }
+        while (row != null && !row.hasOnClickListeners()) row = row.parent as? View
+        row!!.performClick()
+        fun dialog() = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()
+        assertEquals("Which provider?", shadowOf(dialog()).title.toString()); assertEquals(-1, dialog().listView.checkedItemPosition)
+        shadowOf(dialog()).clickOnItem(Provider.ANTHROPIC.ordinal); shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue(shadowOf(dialog()).message.toString().contains("sends your request")); assertFalse(Store.providerChosen)
+        dialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick(); shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue(Store.providerChosen); assertTrue(shadowOf(dialog()).title.toString().startsWith("Paste your"))
+    }
+
+    @Test fun aPhonePairedBeforeStaysOnItsServer() {
+        saved().edit().clear().putString("url", "wss://192.0.2.1:17443").putString("token", "t").putString("pin", "p").commit()
+        assertFalse(Store.direct); assertTrue("Your own server" in texts(settings().window.decorView)); assertTrue("Pair with your server" in texts(settings().window.decorView))
+        // Either choice, once made, stays.
+        Store.direct = true; assertTrue(Store.direct); saved().edit().clear().commit(); Store.direct = false; assertFalse(Store.direct); assertTrue("Pair with your server" in texts(settings().window.decorView))
     }
 
     @Test fun aStoppedYorkCanBeStartedAgain() {
@@ -105,10 +148,37 @@ class ScreensTest {
         assertEquals("Personal Assistant", Store.name)
     }
 
+    @Test fun losingAndroidsSpeechRecognitionIsNotTheEnd() {
+        Store.resume(); org.robolectric.shadows.ShadowSpeechRecognizer.setIsOnDeviceRecognitionAvailable(true)
+        val looper = shadowOf(android.os.Looper.getMainLooper()); val heard = ArrayList<String>()
+        fun ear() = shadowOf(org.robolectric.shadows.ShadowSpeechRecognizer.getLatestSpeechRecognizer())
+        fun words(text: String) = android.os.Bundle().apply { putStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf(text)) }
+        Hearing(app) { text, problem -> heard.add("$text|$problem") }.start(); looper.idle()
+        // What it had heard before it was cut off isn't lost, and the rest is added.
+        ear().triggerOnPartialResults(words("tell me")); ear().triggerOnError(11); looper.idleFor(500, TimeUnit.MILLISECONDS); assertTrue(heard.isEmpty())
+        ear().triggerOnResults(words("a joke")); looper.idleFor(6, TimeUnit.SECONDS); assertEquals(listOf("tell me a joke|null"), heard)
+        // It tries again twice, and then says so in plain words.
+        heard.clear(); Hearing(app) { text, problem -> heard.add("$text|$problem") }.start(); looper.idle()
+        repeat(2) { ear().triggerOnError(11); looper.idleFor(1, TimeUnit.SECONDS); assertTrue(heard.isEmpty()) }
+        ear().triggerOnError(11); looper.idle(); assertTrue(heard.single(), heard.single().contains("speech recognition stopped working (code 11)"))
+        // With another one on the phone, that one takes over at once and also hears the next request.
+        val service = android.content.ComponentName("com.example.speech", "com.example.speech.Service"); val packages = shadowOf(app.packageManager)
+        packages.addServiceIfNotPresent(service); packages.addIntentFilterForService(service, android.content.IntentFilter(android.speech.RecognitionService.SERVICE_INTERFACE))
+        assertTrue(android.speech.SpeechRecognizer.isRecognitionAvailable(app)); Hearing.unwell = 0
+        heard.clear(); Hearing(app) { text, problem -> heard.add("$text|$problem") }.start(); looper.idle(); ear().triggerOnError(11); assertTrue(Hearing.unwell > 0)
+        looper.idleFor(1, TimeUnit.SECONDS); ear().triggerOnResults(words("tell me a joke")); looper.idleFor(6, TimeUnit.SECONDS); assertEquals(listOf("tell me a joke|null"), heard)
+        // Offline, that one can't help, so the one on the phone gets another try. A single hiccup doesn't bench it either.
+        heard.clear(); Hearing(app) { text, problem -> heard.add("$text|$problem") }.start(); looper.idle(); ear().triggerOnError(2); looper.idle(); assertEquals(0L, Hearing.unwell); assertTrue(heard.isEmpty())
+        ear().triggerOnError(8); looper.idleFor(1, TimeUnit.SECONDS); assertEquals(0L, Hearing.unwell); assertTrue(heard.isEmpty())
+        ear().triggerOnError(8); looper.idleFor(1, TimeUnit.SECONDS); ear().triggerOnPartialResults(words("call mom")); ear().triggerOnError(8); looper.idle(); assertEquals("the last words count too", listOf("call mom|null"), heard)
+        Hearing.unwell = 0
+    }
+
     @Test fun handsFreeStaysOffUntilTheOwnerConfirms() {
         assertFalse(Store.handsFree)
         shadowOf(app as android.app.Application).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
         val settings = Robolectric.buildActivity(SettingsActivity::class.java).setup().get()
+        open(settings, "Voice")
         fun row(view: View): View? = if (view.hasOnClickListeners() && "Hands-free listening" in texts(view)) view else if (view is ViewGroup) (0 until view.childCount).firstNotNullOfOrNull { row(view.getChildAt(it)) } else null
         row(settings.window.decorView)!!.performClick()
         assertFalse(Store.handsFree)

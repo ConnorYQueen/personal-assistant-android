@@ -112,6 +112,27 @@ test('voice requests go to Nod and only this turn’s reply returns', async () =
   assert.match(second.text, /^Personal Assistant isn’t connected/); assert.doesNotMatch(first.text + second.text, /Nod|\{name\}/);
 });
 
+test('a reply with no words is asked for once more, in writing', async () => {
+  const sent = []; let slow = 0; let refuse = false; let words = 'Why did the scarecrow win? He was outstanding in his field.';
+  const nod = createServer((request, response) => {
+    let body = ''; request.on('data', (part) => { body += part; }); request.on('end', () => {
+      response.setHeader('Content-Type', 'application/json');
+      if (request.method === 'POST') { if (refuse && sent.length % 2) { response.statusCode = 500; return void response.end('{}'); } sent.push(JSON.parse(body).text); return void response.end(JSON.stringify({ messageId: `m${sent.length}`, turnId: `t${sent.length}` })); }
+      response.end(JSON.stringify({ turns: sent.map((_, index) => ({ id: `t${index + 1}`, status: index === sent.length - 1 && slow-- > 0 ? 'running' : 'succeeded' })), messages: sent.flatMap((_, index) => [{ id: `m${index + 1}`, role: 'user', turnId: `t${index + 1}`, text: 'x' }, { id: `r${index + 1}`, role: 'assistant', turnId: `t${index + 1}`, text: index % 2 ? words : '', attachments: [{ name: 'reply.mp3' }] }]) }));
+    });
+  });
+  await new Promise((resolve) => nod.listen(0, '127.0.0.1', resolve));
+  const ask = createNod({ nodUrl: `http://127.0.0.1:${nod.address().port}`, nodToken: 'x', pollMs: 5 });
+  assert.equal((await ask('Tell me a joke', { said: 'Tell me a joke' })).text, words);
+  assert.equal(sent.length, 2); assert.match(sent[0], /never with an audio file/); assert.match(sent[1], /Don\u2019t do or repeat any action/);
+  words = ''; assert.match((await ask('Tell me a joke')).text, /Ask me how it went before/); assert.equal(sent.length, 4, 'it asks again only once');
+  // The same when the empty reply comes after the phone was told to wait, and when asking again fails.
+  words = 'Your order is in.'; slow = 40; const late = createNod({ nodUrl: `http://127.0.0.1:${nod.address().port}`, nodToken: 'x', pollMs: 5, timeoutMs: 30 });
+  const first = await late('Order it'); assert.equal(first.more, true); slow = 0; const told = []; await first.rest((text, more) => told.push([text, more])); assert.deepEqual(told.at(-1), [words, false]);
+  refuse = true; assert.match((await ask('Order it')).text, /Ask me how it went before/);
+  nod.close();
+});
+
 test('photos go to the agent with the question, and anything else is refused', async () => {
   const uploads = []; const messages = [];
   const nod = createServer((request, response) => {
@@ -241,7 +262,7 @@ test('a job keeps its place, and its questions can be answered from the phone', 
   const socket = phoneSocket(); await opened(socket); const got = []; socket.on('message', (data) => got.push(JSON.parse(data)));
   const until = async (test) => { for (;;) { const found = got.find(test); if (found) return found; await new Promise((resolve) => setTimeout(resolve, 5)); } };
   const say = (id, text, more = {}) => socket.send(JSON.stringify({ type: 'ask', id, text, name: 'Luna', later: true, own: true, ...more }));
-  const plain = (at) => bodies[at].text.split('\n\n[This is spoken')[0];
+  const plain = (at) => bodies[at].text.split('\n\n[The phone reads')[0];
   const Q = 'Do you want me to tap CHECKOUT?';
   fresh(); say('a', 'order two hot dogs');
   // The agent's question is passed on in its short form, instead of silence.

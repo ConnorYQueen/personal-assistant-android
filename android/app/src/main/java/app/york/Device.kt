@@ -13,7 +13,7 @@ object Device {
 
     @android.annotation.SuppressLint("MissingPermission", "HardwareIds")
     fun numbers(context: Context): List<String> {
-        if (!Store.knowsNumber || !Setup.has(context, NUMBER) || !Setup.has(context, Manifest.permission.READ_PHONE_STATE)) throw Refused("${Store.name} isn't allowed to see the owner's phone number. They can allow it in the app's Settings, under Your phone.")
+        if (!Store.knowsNumber || !Setup.has(context, NUMBER) || !Setup.has(context, Manifest.permission.READ_PHONE_STATE)) throw Refused("${Store.name} isn't allowed to see the owner's phone number. They can allow it in the app's Settings, under Privacy.")
         val cards = context.getSystemService(SubscriptionManager::class.java)
         val found = cards?.activeSubscriptionInfoList.orEmpty().map { card ->
             @Suppress("DEPRECATION")

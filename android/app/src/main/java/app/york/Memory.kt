@@ -74,7 +74,7 @@ object Memory {
 
     private fun save() {
         val at = file ?: return
-        if (broken) throw Refused("I can't open my memory right now. Restart the phone and try again, or erase it in Settings under Memory.")
+        if (broken) throw Refused("I can't open my memory right now. Restart the phone and try again, or erase it in Settings under Privacy.")
         val all = JSONObject().put("next", next).put("tone", tone).put("before", JSONArray(before))
             .put("facts", JSONArray(facts.map { JSONObject().put("id", it.id).put("topic", it.topic).put("text", it.text).put("at", it.at).put("old", it.old) }))
             .put("said", JSONArray(said.map { JSONObject().put("at", it.at).put("text", it.text).put("learned", it.learned) }))
@@ -93,7 +93,7 @@ object Memory {
     fun jot(text: String) = synchronized(this) {
         load(); val clean = tidy(text, 1_000)
         if (secret(clean)) throw Refused("I don't keep passwords, codes, card numbers or ID numbers. A password manager is the safe place for those.")
-        if (jotted.size >= MOST) throw Refused("Your notes are full. Delete some in Settings, under Memory.")
+        if (jotted.size >= MOST) throw Refused("Your notes are full. Delete some in Settings, under Privacy.")
         jotted += Fact(next++, "", clean, System.currentTimeMillis()); save()
     }
     fun tear(id: Int) = synchronized(this) { load(); jotted.removeAll { it.id == id }; save() }
@@ -257,7 +257,7 @@ object Memory {
             else "I know ${found.size} things about that: ${found.take(4).joinToString("; ") { it.text }}. Open Memory in Settings to pick which to forget."
         }
         Command.ForgetLast -> { val id = synchronized(this) { last?.first }; if (id == null) "There's nothing new to forget." else { forget(id); "OK, I've forgotten that." } }
-        Command.Tell -> current.let { list -> if (unreadable) "I can't open my memory right now." else if (list.isEmpty()) "I haven't saved anything about you yet." else "I know ${list.size} ${if (list.size == 1) "thing" else "things"} about you. ${list.take(5).joinToString(". ") { it.text }}.${if (list.size > 5) " The rest is in Settings, under Memory." else ""}" }
+        Command.Tell -> current.let { list -> if (unreadable) "I can't open my memory right now." else if (list.isEmpty()) "I haven't saved anything about you yet." else "I know ${list.size} ${if (list.size == 1) "thing" else "things"} about you. ${list.take(5).joinToString(". ") { it.text }}.${if (list.size > 5) " The rest is in Settings, under Privacy." else ""}" }
         is Command.Style -> {
             if (secret(command.change)) throw Refused("Leave passwords, codes and card numbers out of my personality.")
             val old = style

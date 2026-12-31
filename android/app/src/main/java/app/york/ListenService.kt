@@ -135,7 +135,7 @@ class ListenService : Service() {
         if (!alive || Store.paused || busy) { attending = false; return }
         val live = Store.untilStopped()
         chain = if (reply == null) 0 else chain + 1
-        Speaker.quiet(); Speaker.warm(this); Local.warm(this)
+        Speaker.quiet(); Speaker.warm(this)
         // While a question is open the music stops, so a lyric can't answer it.
         Music.hold(this, pause = YorkService.current?.busy != true || Approvals.pending != null)
         val tone = try { ToneGenerator(AudioManager.STREAM_MUSIC, 60).apply { startTone(ToneGenerator.TONE_PROP_BEEP, 120) } } catch (_: RuntimeException) { null }
@@ -145,7 +145,7 @@ class ListenService : Service() {
             tone?.release()
             if (!alive || !live() || busy) { attending = false; Music.release(this); YorkService.stateChanged(); return@postDelayed }
             hearing = Hearing(this) { heard, problem ->
-                hearing = null; attending = false; YorkService.stateChanged()
+                hearing = null; attending = false; YorkService.stateChanged(); if (heard.isNotBlank()) Local.warm(this)
                 val said = Rules.withoutWake(heard, Store.wakeWord)
                 if (woke) { Stats.count(Stats.WOKE); if (heard.isBlank()) Stats.count(Stats.SILENT) }
                 if (Approvals.pending?.question != null && (if (heard.isBlank()) (Hearing.answering?.second != null).also { if (it) Approvals.again(this) } else Approvals.hear(this, said))) {}

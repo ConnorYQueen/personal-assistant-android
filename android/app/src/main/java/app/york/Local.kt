@@ -95,12 +95,18 @@ object Local {
     private var asking: Triple<Int, (String?) -> Unit, Long>? = null
     private var turns = 0
     private var spoke = 0L
+    /** A request that came while it was still loading. It gets a short wait, because the online model isn't quick either. */
+    private var queued: Pair<Context, Triple<String, (String?) -> Unit, Long>>? = null
+    /** Why the last chat went online, for Settings. */
+    @Volatile private var missed = ""
     /** Takes its place in tests: gets the rules and the words, and gives the answer. */
     internal var fake: ((String, String) -> String?)? = null
 
     /** Android took its memory for something else, so it waits a while before loading again. */
     private var notBefore = 0L
     val ready: Boolean get() = Store.local && (fake != null || loaded)
+    /** Being loaded right now. */
+    val coming: Boolean get() = Store.local && fake == null && link != null && !loaded
     /** The last thing said in the conversation came from this model, not long ago. */
     val talking: Boolean get() = spoke > 0 && SystemClock.elapsedRealtime() - spoke < TALK_MS
     fun over() { spoke = 0 }
@@ -139,38 +145,47 @@ object Local {
     /** The graphics chip is much faster, but not every phone can run a model on it. */
     private fun broke() { if (Store.localGpu) Store.localGpu = false else Store.localTrouble = "It couldn't run on this phone. Tap to try again"; Status.changed() }
 
+    /** Hearing the owner matters more than this model, so it gives its memory back and stays away for a while. */
+    fun yield(context: Context) { if (link == null) return; val waiting = queued != null || asking != null; close(context); notBefore = SystemClock.elapsedRealtime() + IDLE_MS; if (waiting) missed = "the phone needed its memory to hear you"; Status.changed() }
+
     fun close(context: Context) {
         main.removeCallbacksAndMessages(IDLE)
         loads += 1; val old = link; link = null; door = null; loaded = false; turns = 0
         if (old != null) try { context.applicationContext.unbindService(old) } catch (_: IllegalArgumentException) { }
-        finish(null)
+        queued?.let { queued = null; missed = "it couldn't load"; it.second.second(null) }
+        finish(null, "it was closed partway")
     }
 
     private fun send(what: Int, id: Int, back: Messenger?, fill: Bundle.() -> Unit = {}) = try { door?.send(Message.obtain(null, what, id, 0).apply { replyTo = back; data = Bundle().apply(fill) }); door != null } catch (_: RemoteException) { false }
 
     private fun heard(app: Context, message: Message) {
         when (message.what) {
-            ModelService.READY -> if (link != null) { loaded = true; Status.changed() }
+            ModelService.READY -> if (link != null) { loaded = true; Status.changed(); queued?.let { (context, one) -> queued = null; ask(context, one.first, one.second) } }
             ModelService.FAILED -> if (link != null) { close(app); broke(); main.postDelayed({ warm(app) }, 1_500) }
             ModelService.ANSWER -> if (asking?.first == message.arg1) finish(message.data.getString("text"))
         }
     }
 
-    private fun finish(text: String?) { val one = asking ?: return; asking = null; val good = text?.let(Smalltalk::clean); if (good == null) turns = 0 else { turns += 1; spoke = SystemClock.elapsedRealtime() }; one.second(good) }
+    private fun finish(text: String?, why: String = "the online model was a better fit") { val one = asking ?: return; asking = null; val good = text?.let(Smalltalk::clean); if (good == null) { turns = 0; missed = why } else { missed = ""; turns += 1; spoke = SystemClock.elapsedRealtime() }; one.second(good) }
 
     /** answer gets null if the online model should answer instead. */
     fun ask(context: Context, text: String, answer: (String?) -> Unit) {
+        if (coming && queued == null && asking == null) {
+            val one = Triple(text, answer, SystemClock.elapsedRealtime()); queued = context.applicationContext to one
+            main.postDelayed({ if (queued?.second === one) { queued = null; missed = "it was still loading"; Status.changed(); answer(null) } }, LOAD_MS)
+            return
+        }
         if (!ready || asking != null) return answer(null)
         rest(context.applicationContext)
         val fresh = turns == 0 || turns >= MOST || !talking; if (fresh) turns = 0
         val id = ++count; asking = Triple(id, answer, SystemClock.elapsedRealtime()); val rules = Smalltalk.rules(Store.name, Memory.note(text, all = true), java.time.LocalDateTime.now())
         fake?.let { made -> main.post { if (asking?.first == id) finish(made(rules, text)) }; return }
         if (!send(ModelService.ASK, id, replies) { putString("text", text); putBoolean("fresh", fresh); putString("rules", rules) }) return finish(null)
-        main.postDelayed({ if (asking?.first == id) { send(ModelService.DROP, id, replies); finish(null) } }, WAIT_MS)
+        main.postDelayed({ if (asking?.first == id) { send(ModelService.DROP, id, replies); finish(null, "it took too long to answer"); Status.changed() } }, WAIT_MS)
     }
 
     /** The owner called it off. Call after Store.drop, so the request ends instead of moving to the online model. */
-    fun drop() { val one = asking ?: return; send(ModelService.DROP, one.first, replies); finish(null) }
+    fun drop() { queued?.let { queued = null; it.second.second(null) }; val one = asking ?: return; send(ModelService.DROP, one.first, replies); finish(null, missed) }
 
     /** For Settings. */
     fun note(context: Context): String {
@@ -183,12 +198,13 @@ object Local {
             state == Load.CHECKING -> "Checking the download…"
             state == Load.NONE -> "Off. Needs a one-time download of 2.5 GB"
             !Store.local -> "Off. The model is downloaded"
-            else -> "On. Everyday chat stays on this phone" + if (Store.localGpu) "" else ". Running without the graphics chip, so it's slower"
+            else -> "On. Everyday chat stays on this phone" + (if (Store.localGpu) "" else ". Running without the graphics chip, so it's slower") + (if (loaded) ". Ready now" else if (link != null) ". Loading" else ". Loads when you talk to it") + (if (missed.isEmpty()) "" else ". The last chat went online because $missed")
         }
     }
 
     private val IDLE = Any()
     private const val IDLE_MS = 10 * 60_000L
+    private const val LOAD_MS = 3_000L
     private const val WAIT_MS = 6_000L
     private const val TALK_MS = 2 * 60_000L
     private const val MOST = 10

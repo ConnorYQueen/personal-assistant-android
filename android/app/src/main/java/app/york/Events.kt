@@ -83,7 +83,7 @@ object Events {
     /** What still has to be set up before this can work, or nothing. */
     fun trouble(context: Context, event: Event): String = when (event.kind) {
         Event.Kind.MESSAGE -> if (!Notices.allowed(context) || Store.noticeApps.isEmpty()) " To notice messages, I need notifications turned on in Settings, and the messaging app picked there." else ""
-        Event.Kind.ARRIVE, Event.Kind.LEAVE -> (if (event.place !in Memory.places) " When you're there, say \"this is ${event.place}\" so I know where it is." else "") + if (Places.allowed(context)) "" else " I also need location allowed all the time. It's in Settings, under Location."
+        Event.Kind.ARRIVE, Event.Kind.LEAVE -> (if (event.place !in Memory.places) " When you're there, say \"this is ${event.place}\" so I know where it is." else "") + if (Places.allowed(context)) "" else " I also need location allowed all the time. It's in Settings, under Privacy."
         else -> ""
     }
 
@@ -128,7 +128,7 @@ object Places {
     /** Blocks for a few seconds. */
     @SuppressLint("MissingPermission")
     fun save(context: Context, name: String): String {
-        if (!fine(context)) throw Refused("I need your exact location for that. Allow it in my Settings, under Location.")
+        if (!fine(context)) throw Refused("I need your exact location for that. Allow it in my Settings, under Privacy.")
         val found = CompletableFuture<Location?>(); val cancel = CancellationSignal()
         val from = listOf(LocationManager.FUSED_PROVIDER, LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).firstOrNull { try { manager(context).isProviderEnabled(it) } catch (_: Exception) { false } } ?: throw Refused("Location is off on this phone.")
         val at = try { manager(context).getCurrentLocation(from, cancel, { it.run() }) { found.complete(it) }; found.get(12, TimeUnit.SECONDS) } catch (_: Exception) { cancel.cancel(); null }

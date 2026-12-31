@@ -13,6 +13,7 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Toast
@@ -28,29 +29,58 @@ object Setup {
 class SettingsActivity : Activity() {
     private lateinit var ui: Ui
     private lateinit var body: LinearLayout
+    private lateinit var tabs: LinearLayout
+    private lateinit var scroll: ScrollView
+    /** Short names, so all of them fit side by side. */
+    private enum class Tab(val label: String) { SETUP("Setup"), VOICE("Voice"), LOOK("Look"), APPS("Apps"), ALERTS("Alerts"), PRIVACY("Privacy") }
+    private var tab = Tab.SETUP
     private val refresh = { render() }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        ui = Ui(this)
+        ui = Ui(this); state?.getString("tab")?.let { saved -> tab = Tab.entries.firstOrNull { it.name == saved } ?: tab }
+        tabs = ui.row().apply { setPadding(ui.dp(16), ui.dp(2), ui.dp(16), ui.dp(6)) }
         body = ui.column().apply { setPadding(ui.dp(20), ui.dp(4), ui.dp(20), ui.dp(32)) }
         setContentView(ui.inset(ui.column().apply {
             addView(ui.header("Settings"))
-            addView(ScrollView(context).apply { addView(body) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+            // Scrolls sideways only if the owner's text size is too big for all of them.
+            addView(HorizontalScrollView(context).apply { isFillViewport = true; isHorizontalScrollBarEnabled = false; addView(tabs) }, ui.wide())
+            scroll = ScrollView(context).apply { addView(body) }
+            addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         }))
+    }
+
+    override fun onSaveInstanceState(state: Bundle) { super.onSaveInstanceState(state); state.putString("tab", tab.name) }
+
+    private fun showTabs() {
+        tabs.removeAllViews()
+        Tab.entries.forEach { one -> val here = one == tab
+            tabs.addView(ui.text(one.label, 14f, if (here) R.color.ink else R.color.quiet, bold = true).apply {
+                gravity = Gravity.CENTER; maxLines = 1; minimumHeight = ui.dp(48); setPadding(ui.dp(7), 0, ui.dp(7), 0)
+                if (here) background = ui.shape(R.color.soft, 16)
+                isSelected = here; accessibilityDelegate = object : View.AccessibilityDelegate() { override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) { super.onInitializeAccessibilityNodeInfo(host, info); info.className = "android.app.ActionBar\$Tab" } }
+                setOnClickListener { if (tab != one) { tab = one; render(); scroll.scrollTo(0, 0) } }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)) }
     }
 
     override fun onResume() { super.onResume(); Status.watchers.add(refresh); render() }
     override fun onPause() { body.removeCallbacks(refresh); Status.watchers.remove(refresh); super.onPause() }
 
     private fun render() {
-        body.removeAllViews()
+        showTabs(); body.removeAllViews()
         body.removeCallbacks(refresh); if (Local.load(this).first in setOf(Local.Load.WAITING, Local.Load.COMING)) body.postDelayed(refresh, 2_000)
+        when (tab) { Tab.SETUP -> { setup(); brain() }; Tab.VOICE -> assistant(); Tab.LOOK -> character(); Tab.APPS -> apps(); Tab.ALERTS -> alerts(); Tab.PRIVACY -> privacy() }
+    }
+
+    private fun tick(yes: Boolean) = ui.picture(R.drawable.ic_check, if (yes) R.color.good else R.color.line)
+
+    private fun setup() {
         val on = YorkService.current != null
         section("Setup")
         card(
-            if (Store.direct) step(Store.modelReady, "Add your ${Store.provider.who} API key".replace("Your provider", "provider's"), if (Store.modelReady) "Saved and encrypted on this phone" else if (Store.hasModelKey) "Now choose a model" else "Paste a key from ${Store.provider.keys.ifEmpty { "your provider" }}") { if (!Store.hasModelKey) askForKey() else if (!Store.modelReady) pickModel(false) else keyOptions() }
+            if (Store.direct && !Store.providerChosen) step(false, "Add your own API key", "Choose a provider, then paste your key") { chooseProvider() }
+            else if (Store.direct) step(Store.modelReady, "Add your ${Store.provider.who} API key".replace("Your provider", "provider's"), if (Store.modelReady) "Saved and encrypted on this phone" else if (Store.hasModelKey) "Now choose a model" else "Paste a key from ${Store.provider.keys.ifEmpty { "your provider" }}") { if (!Store.hasModelKey) askForKey() else if (!Store.modelReady) pickModel(false) else keyOptions() }
             else step(Store.pairing != null, "Pair with your server", if (Store.pairing == null) "Paste the code your server shows" else if (on) Status.link else "Paired") { askForCode() },
             step(on, "Turn on Personal Assistant in Accessibility", if (on) "${Store.name} can use the apps you choose" else "Find Personal Assistant under Downloaded apps") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
             step(Setup.allowed(this), "Microphone, contacts and texts", if (Setup.allowed(this)) "Allowed" else "Needed for voice and texting") { if (Setup.allowed(this)) details() else requestPermissions(Setup.permissions, 1) },
@@ -62,6 +92,9 @@ class SettingsActivity : Activity() {
             body.addView(ui.text("If Android says ${Store.name} is restricted, open App info, tap the three dots and choose Allow restricted settings.", 15f, R.color.quiet), ui.wide(top = 14, bottom = 10))
             body.addView(ui.button("Open App info", false) { details() }, ui.wide())
         }
+    }
+
+    private fun assistant() {
         section("Assistant")
         card(
             line("Name", Store.name) { rename() },
@@ -72,10 +105,11 @@ class SettingsActivity : Activity() {
             line("Voice", Store.voiceLabel) { chooseVoice() },
             line("How to say names", Store.names.size.let { if (it == 0) "Teach it names it gets wrong" else if (it == 1) "1 name" else "$it names" }) { names() },
             line("Voice licenses", "Who made the voices, and the rules for using them") { voiceLicenses() },
-            line("Timed tasks", Tasks.all.let { all -> val on = all.filter { it.on }; if (on.isEmpty()) "None on" else "${on.size} on." + on.mapNotNull { task -> task.next(java.time.ZonedDateTime.now())?.let { it to task } }.minByOrNull { it.first }?.let { " Next: ${it.second.ask}" }.orEmpty() }) { startActivity(Intent(this, TasksActivity::class.java)) },
         )
+    }
+
+    private fun character() {
         section("Character")
-        val tick = { yes: Boolean -> ui.picture(R.drawable.ic_check, if (yes) R.color.good else R.color.line) }
         card(line("How it looks", "Design it, and choose its size") { startActivity(Intent(this, LookActivity::class.java)) },
             line("Pop up over other apps", if (Store.buddy) "On. Appears when you say \"Hey ${Store.wakeWord}\"" else "Off. It only shows inside this app", tick(Store.buddy)) { Store.buddy = !Store.buddy; YorkService.stateChanged(); render() },
             line("Interact with apps", if (!Store.buddy) "Needs \"Pop up over other apps\"" else if (Store.buddyInApps) "On. Runs around and points at what ${Store.name} is using" else "Off. Leaves when ${Store.name} starts working in an app", tick(Store.buddy && Store.buddyInApps)) { if (Store.buddy) { Store.buddyInApps = !Store.buddyInApps; render() } },
@@ -83,11 +117,14 @@ class SettingsActivity : Activity() {
             line("Personality", "${Store.spirit.label}. ${Store.spirit.note}") { AlertDialog.Builder(this).setTitle("Personality").setSingleChoiceItems(Spirit.entries.map { "${it.label}\n${it.note}" }.toTypedArray(), Store.spirit.ordinal) { dialog, at -> dialog.dismiss(); Store.spirit = Spirit.entries[at]; render() }.setNegativeButton("Cancel", null).show() },
             line("Kick your icons", if (!Icons.able) "Needs Android 14 or newer" else if (Store.kicks) "On. Just for show: your icons never really move" else "Off", tick(Icons.able && Store.kicks)) { if (Icons.able) { Store.kicks = !Store.kicks; render() } })
         body.addView(ui.text("This only changes the animation. ${Store.name} works in your apps the same way with it off. To kick an icon, it takes a picture of the home screen, uses it on this phone and then forgets it. If you ask what it did, ${Store.name} is told which icon it kicked. It rests in battery saver.", 15f, R.color.quiet), ui.wide(top = 10))
+    }
+
+    private fun brain() {
         section("Brain")
         card(*listOfNotNull(
             line("Runs on", if (Store.direct) "A model, with your own API key" else "Your own server") { chooseBrain() },
-            if (Store.direct) line("Provider", Store.provider.label + if (Store.provider == Provider.CUSTOM) Store.customBase?.let { ", ${Uri.parse(it).host}" }.orEmpty() else "") { chooseProvider() } else null,
-            if (Store.direct && Store.provider == Provider.ANTHROPIC) line("Model", "${Store.modelChoice.label}. ${Store.modelChoice.note}") { chooseModel() } else null,
+            if (Store.direct) line("Provider", if (!Store.providerChosen) "Choose one" else Store.provider.label + if (Store.provider == Provider.CUSTOM) Store.customBase?.let { ", ${Uri.parse(it).host}" }.orEmpty() else "") { chooseProvider() } else null,
+            if (Store.direct && Store.providerChosen && Store.provider == Provider.ANTHROPIC) line("Model", "${Store.modelChoice.label}. ${Store.modelChoice.note}") { chooseModel() } else null,
             if (Store.direct && Store.provider != Provider.ANTHROPIC) line("Model", Store.quickModel ?: "Choose one") { pickModel(false) } else null,
             if (Store.direct && Store.provider != Provider.ANTHROPIC && Store.quickModel != null) line("Model for harder requests", Store.strongModel ?: "Same model") { pickModel(true) } else null,
             line("Chat using the model on this phone", Local.note(this), tick(Store.local && Store.localReady && Store.localTrouble.isEmpty())) { chatLocally() },
@@ -95,10 +132,19 @@ class SettingsActivity : Activity() {
         body.addView(View(this), ui.wide(top = 10).apply { height = 0 })
         card(line("Test your setup", "Run ${Trial.asks.size} everyday requests and compare speed, cost and results") { startActivity(Intent(this, TrialActivity::class.java)) },
             line("Diagnostics", "What worked, how fast, and how often it needed you") { startActivity(Intent(this, DiagnosticsActivity::class.java)) })
+        body.addView(ui.text("${Store.name} ${packageManager.getPackageInfo(packageName, 0).versionName}", 14f, R.color.quiet).apply { gravity = Gravity.CENTER }, ui.wide(top = 28))
+    }
+
+    private fun apps() {
         section("Apps")
         val count = Store.apps.size
         card(line("Apps ${Store.name} may use", "${if (count == 1) "1 app on" else "$count apps on"}, ${Store.trusted.size} trusted") { startActivity(Intent(this, AppsActivity::class.java)) },
             line("Phone's calendar", if (Setup.has(this, Manifest.permission.READ_CALENDAR)) "Can read your events" else "Tap to let it read your events") { if (Setup.has(this, Manifest.permission.READ_CALENDAR)) details() else requestPermissions(arrayOf(Manifest.permission.READ_CALENDAR), 4) })
+    }
+
+    private fun alerts() {
+        section("Timed tasks")
+        card(line("Timed tasks", Tasks.all.let { all -> val on = all.filter { it.on }; if (on.isEmpty()) "None on" else "${on.size} on." + on.mapNotNull { task -> task.next(java.time.ZonedDateTime.now())?.let { it to task } }.minByOrNull { it.first }?.let { " Next: ${it.second.ask}" }.orEmpty() }) { startActivity(Intent(this, TasksActivity::class.java)) })
         section("Notifications")
         val reads = Notices.allowed(this)
         card(line("Read notifications", if (reads) "Allowed. Tap to change it in Android's settings" else "Off. Lets you ask \"what did I miss?\", reply by voice, and start things when a message comes") { allowNotices() },
@@ -110,10 +156,16 @@ class SettingsActivity : Activity() {
                 kind == HeadsUp.Kind.LEAVE && !Setup.has(this, Manifest.permission.READ_CALENDAR) -> "On, but it isn't allowed to read your calendar yet"
                 (kind == HeadsUp.Kind.SCAM || kind == HeadsUp.Kind.TRACK) && (!reads || Store.noticeApps.isEmpty()) -> "On, but notifications aren't set up yet"
                 kind == HeadsUp.Kind.CALLER && !Calls.allowed(this) -> "On, but it isn't allowed to see calls yet"
-                kind == HeadsUp.Kind.HABIT && !(Store.remembers && Store.learns) -> "On, but learning is off under Memory"
+                kind == HeadsUp.Kind.HABIT && !(Store.remembers && Store.learns) -> "On, but learning is off under Privacy"
                 else -> "On. ${kind.note}"
             }, ui.picture(R.drawable.ic_check, if (on) R.color.good else R.color.line)) { headsUp(kind, !on) } }.toTypedArray())
         body.addView(ui.text("Quiet notifications, at most 4 a day and none at night, except the ones that can't wait. What it keeps about packages, bills and your requests is encrypted on this phone.", 15f, R.color.quiet), ui.wide(top = 10))
+        section("Calls")
+        card(line("Who is calling", if (Calls.allowed(this)) "Allowed. Ask \"who is calling?\" while it rings, or \"who called?\" later" else "Tap to let it see incoming calls and your call history") { if (Calls.allowed(this)) details() else requestPermissions(Calls.permissions, 6) })
+        body.addView(ui.text("When you ask about a number that isn't in your contacts, it's looked up on the web.", 15f, R.color.quiet), ui.wide(top = 10))
+    }
+
+    private fun privacy() {
         section("Memory")
         card(line("Memory and personality", Memory.current.size.let { if (it == 0) "Nothing saved yet" else if (it == 1) "1 note" else "$it notes" }) { startActivity(Intent(this, MemoryActivity::class.java)) })
         section("Location")
@@ -126,9 +178,6 @@ class SettingsActivity : Activity() {
                 if (Store.knowsNumber && number) { Store.knowsNumber = false; render() } else Welcome.ask(this, Need.NUMBER) { render(); if (Store.knowsNumber && !number) requestPermissions(arrayOf(Manifest.permission.READ_PHONE_STATE, Device.NUMBER), 6) }
             },
             line("Read phone settings", if (Store.readsSettings) "On. It can look, never change anything" else "Off", tick(Store.readsSettings)) { if (Store.readsSettings) { Store.readsSettings = false; render() } else Welcome.ask(this, Need.SETTINGS) { render() } })
-        section("Calls")
-        card(line("Who is calling", if (Calls.allowed(this)) "Allowed. Ask \"who is calling?\" while it rings, or \"who called?\" later" else "Tap to let it see incoming calls and your call history") { if (Calls.allowed(this)) details() else requestPermissions(Calls.permissions, 6) })
-        body.addView(ui.text("When you ask about a number that isn't in your contacts, it's looked up on the web.", 15f, R.color.quiet), ui.wide(top = 10))
         section("While locked")
         val locked = Store.whileLocked
         card(*Lookup.Kind.entries.map { kind -> line(kind.label, if (kind !in locked) "Off. ${kind.note}" else when {
@@ -140,7 +189,6 @@ class SettingsActivity : Activity() {
         body.addView(ui.text("Music controls, timers, new alarms, the flashlight, volume and battery level always work. Everything else, such as texts, email and your other apps, waits until you unlock, because Android keeps apps behind the lock and anyone nearby could ask.", 15f, R.color.quiet), ui.wide(top = 10))
         section("Safety")
         card(ui.text("${Store.name} always asks before it sends a text. In apps you trust, it also asks before taps that look like sending, buying, posting or deleting. In other apps, it asks before almost every tap.", 16f, R.color.quiet).apply { setPadding(ui.dp(18), ui.dp(16), ui.dp(18), ui.dp(16)) })
-        body.addView(ui.text("${Store.name} ${packageManager.getPackageInfo(packageName, 0).versionName}", 14f, R.color.quiet).apply { gravity = Gravity.CENTER }, ui.wide(top = 28))
     }
 
     private fun section(name: String) = body.addView(ui.text(name, 15f, R.color.quiet, bold = true).apply { isAccessibilityHeading = true }, ui.wide(top = 20, bottom = 8))
@@ -358,16 +406,16 @@ class SettingsActivity : Activity() {
 
     private fun chooseProvider() {
         val all = Provider.entries
-        AlertDialog.Builder(this).setTitle("Which provider?").setSingleChoiceItems(all.map { it.label }.toTypedArray(), if (Store.direct) Store.provider.ordinal else -1) { dialog, which ->
+        AlertDialog.Builder(this).setTitle("Which provider?").setSingleChoiceItems(all.map { it.label }.toTypedArray(), if (Store.direct && Store.providerChosen) Store.provider.ordinal else -1) { dialog, which ->
             dialog.dismiss()
-            if (!Store.direct || all[which] != Store.provider) explainDirect(all[which])
+            if (!Store.direct || !Store.providerChosen || all[which] != Store.provider) explainDirect(all[which])
         }.setNegativeButton("Cancel", null).show()
     }
 
     private fun explainDirect(provider: Provider) {
         val who = if (provider == Provider.ANTHROPIC) "Anthropic" else if (provider == Provider.CUSTOM) "the provider you choose" else provider.who
         AlertDialog.Builder(this).setTitle("Use ${if (provider == Provider.CUSTOM) "another provider" else provider.who}?")
-            .setMessage("No server is needed, and your server can't control this phone while this is on.\n\nTo do what you ask, the phone sends your request, what's on screen in the apps you allow, and any texts it reads to $who${if (provider == Provider.OPENROUTER) ", which passes them to the company behind the model you pick" else ""}. Check how they use your data: some free plans and models train on it. They bill your account for each request.\n\nSongs, music controls and \"Text Sam saying…\" are still handled on the phone.")
+            .setMessage("No server is needed, and your server can't control this phone while this is on.\n\nTo do what you ask, the phone sends your request, the names of your apps, and what's on screen in the apps you allow to $who${if (provider == Provider.OPENROUTER) ", which passes them to the company behind the model you pick" else ""}. Depending on what you ask and allow, it also sends texts, notifications, calendar events, contact names, your number, your location, photos, screenshots, saved notes and recent requests.\n\nCheck how they use your data: some free plans and models train on it. They bill your account for each request.\n\nSongs, music controls and \"Text Sam saying…\" are still handled on the phone.")
             .setPositiveButton("Continue") { _, _ ->
                 keyTry.incrementAndGet(); Store.provider = provider; runOn(true)
                 if (!Store.hasModelKey) askForKey() else if (!Store.modelReady) pickModel(false)

@@ -172,11 +172,13 @@ object Store {
         get() = prefs.getBoolean("follow", true)
         set(value) { prefs.edit().putBoolean("follow", value).apply(); Status.changed() }
 
-    /** True when a model runs the phone directly with the owner's API key, instead of the agent on a VPS. */
+    /** True when a model runs the phone directly with the owner's API key, instead of the agent on a VPS. That's how it starts, except on a phone that was paired before this was the default. */
     var direct: Boolean
-        get() = prefs.getBoolean("direct", false)
+        get() = prefs.getBoolean("direct", !prefs.contains("url"))
         set(value) { prefs.edit().putBoolean("direct", value).apply(); Status.changed() }
 
+    /** False until the owner picks one, which is also when they're told what it will be sent. */
+    val providerChosen: Boolean get() = prefs.contains("provider")
     var provider: Provider
         get() = Provider.entries.firstOrNull { it.name == prefs.getString("provider", null) } ?: Provider.ANTHROPIC
         set(value) { synchronized(modelLock) { prefs.edit().putString("provider", value.name).apply(); modelVersion.incrementAndGet() }; Status.changed() }

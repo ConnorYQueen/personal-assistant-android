@@ -22,15 +22,18 @@ class Hearing(private val context: Context, private val partly: (String) -> Unit
     private var mine: Pair<String?, Approvals.Pending?>? = null
     private var newest = 0L
     private var latest = ""
+    /** How often the phone's speech recognition was lost during this request. */
+    private var lost = 0
     private val quiet = Runnable { finish(sofar, null) }
     private val giveUp = Runnable { if (sofar.isNotBlank()) finish(sofar, null) else finish("", "${Store.name} stopped listening because nothing came back. Try again.") }
 
     fun start(offline: Boolean = true) {
         recognizer?.destroy(); recognizer = null
-        val onDevice = offline && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
-        if (!going) { going = true; val heard = Speaker.heard(); mine = heard to Approvals.pending?.takeIf { heard != null && it.question == heard }; sofar = ""; began = SystemClock.elapsedRealtime(); live = Store.untilStopped(); current?.takeIf { it !== this }?.end(); current = this }
+        val other = SpeechRecognizer.isRecognitionAvailable(context)
+        val onDevice = offline && SpeechRecognizer.isOnDeviceRecognitionAvailable(context) && !(other && SystemClock.elapsedRealtime() < unwell)
+        if (!going) { going = true; lost = 0; val heard = Speaker.heard(); mine = heard to Approvals.pending?.takeIf { heard != null && it.question == heard }; sofar = ""; began = SystemClock.elapsedRealtime(); live = Store.untilStopped(); current?.takeIf { it !== this }?.end(); current = this }
         Speaker.quiet()
-        if (!onDevice && !SpeechRecognizer.isRecognitionAvailable(context)) return finish("", "This phone has no speech recognition. Type your request instead.")
+        if (!onDevice && !other) return finish("", "This phone has no speech recognition. Type your request instead.")
         latest = ""; main.removeCallbacks(giveUp); main.postDelayed(giveUp, 25_000)
         fun best(results: Bundle?) = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
         val fresh = if (onDevice) SpeechRecognizer.createOnDeviceSpeechRecognizer(context) else SpeechRecognizer.createSpeechRecognizer(context)
@@ -42,13 +45,23 @@ class Hearing(private val context: Context, private val partly: (String) -> Unit
             override fun onError(error: Int) {
                 if (!mine()) return
                 if (onDevice && error in 12..13) { main.post { if (mine()) start(offline = false) }; return }
+                // Android closed or is still starting its speech recognition, often because memory ran short. What was heard so far is kept.
+                if (error in LOST) { sofar = join(sofar, latest); latest = "" }
+                // The other one may need the internet. Without it, the one on the phone is the better bet after all.
+                if (!onDevice && error in OFFLINE && SystemClock.elapsedRealtime() < unwell) { unwell = 0; main.post { if (mine()) start(offline) }; return }
+                if (error in LOST && lost < 2) {
+                    lost += 1; Local.yield(context); fresh.destroy()
+                    // The phone's other speech recognition takes over if there is one, and keeps the job for a while.
+                    if (onDevice && error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED) unwell = SystemClock.elapsedRealtime() + UNWELL_MS
+                    main.postDelayed({ if (mine()) start(offline) }, 300L * lost); return
+                }
                 // 6 and 7: nobody has said anything yet, or nothing more. Someone who is thinking gets time to.
                 if (error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT || error == SpeechRecognizer.ERROR_NO_MATCH) {
                     if (sofar.isNotBlank()) return pause("", offline)
                     if (SystemClock.elapsedRealtime() - began < THINK_MS) { main.postDelayed({ if (mine()) start(offline) }, 60); return }
                 }
                 if (sofar.isNotBlank()) return finish(sofar, null)
-                finish("", if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) "Android didn't let ${Store.name} use the microphone. Open the app and try again." else "${Store.name} didn't catch that (code $error). Try again.")
+                finish("", if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) "Android didn't let ${Store.name} use the microphone. Open the app and try again." else if (error in LOST) "The phone's speech recognition stopped working (code $error). Try again in a moment, or restart the phone if it keeps happening." else "${Store.name} didn't catch that (code $error). Try again.")
             }
             override fun onRmsChanged(rms: Float) { if (mine()) level(rms) }
             override fun onReadyForSpeech(params: Bundle?) = Unit
@@ -80,6 +93,11 @@ class Hearing(private val context: Context, private val partly: (String) -> Unit
         try { if (live()) done(heard, problem) else done("", null) } finally { answering = null; waited = -1 } }
 
     companion object {
+        private val LOST = setOf(SpeechRecognizer.ERROR_SERVER_DISCONNECTED, SpeechRecognizer.ERROR_RECOGNIZER_BUSY, SpeechRecognizer.ERROR_CLIENT)
+        private val OFFLINE = setOf(SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER)
+        private const val UNWELL_MS = 60 * 60_000L
+        /** Until then, the recognition that runs on the phone isn't tried, because it was just lost. */
+        internal var unwell = 0L
         private const val PAUSE_MS = 2_000L
         /** How long someone can take before the first word. */
         private const val THINK_MS = 10_000L

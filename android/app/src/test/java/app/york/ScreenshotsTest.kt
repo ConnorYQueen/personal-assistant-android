@@ -69,6 +69,7 @@ class ScreenshotsTest {
         Photos::class.java.getDeclaredField("picked").apply { isAccessible = true }.set(null, listOf(sample(0xFFB0A8C9.toInt()), sample(0xFFD9C27A.toInt())))
         shoot(Robolectric.buildActivity(MainActivity::class.java).setup().get(), "$mode-photos"); Photos.take()
         shoot(Robolectric.buildActivity(SettingsActivity::class.java).setup().get(), "$mode-settings")
+        for (tab in listOf("Voice", "Look", "Apps", "Alerts", "Privacy")) shoot(Robolectric.buildActivity(SettingsActivity::class.java).setup().get().also { screen -> Fixtures.find(screen.window.decorView) { it is android.widget.TextView && it.text.toString() == tab && it.hasOnClickListeners() }!!.performClick() }, "$mode-settings-$tab")
         val secret = javax.crypto.KeyGenerator.getInstance("AES").generateKey(); Vault.source = { secret }
         Store.direct = true; Store.modelKey = "sk-ant-test-not-a-real-key-000"
         Store.provider = Provider.OPENROUTER; Store.saveKey(Provider.OPENROUTER, "sk-or-test-not-a-real-key"); Store.quickModel = "openrouter/auto"

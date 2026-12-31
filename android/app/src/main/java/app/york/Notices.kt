@@ -87,7 +87,7 @@ object Notices {
     }
 
     private fun need(context: Context) {
-        if (!allowed(context) || Store.noticeApps.isEmpty()) throw Refused("I can't see notifications yet. Turn that on in my Settings, under Notifications, and pick the apps.")
+        if (!allowed(context) || Store.noticeApps.isEmpty()) throw Refused("I can't see notifications yet. Turn that on in my Settings, under Alerts, and pick the apps.")
         if (NoticeService.current == null) throw Refused("Android hasn't connected me to your notifications yet. Try again in a moment.")
     }
 

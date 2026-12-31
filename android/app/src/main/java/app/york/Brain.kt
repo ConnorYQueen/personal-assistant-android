@@ -322,7 +322,7 @@ class Brain(private val run: (String, JSONObject, () -> Boolean) -> JSONObject, 
                         if (mayHandOver) return Reply("", emptyList(), End.CUT)
                         // A wrong model name or a request that's too long fails the same way, so only blame the photo when the provider does.
                         if (!blind.containsMatchIn(error.detail)) throw error
-                        throw Refused("The model I'm using couldn't open ${if (request.photos.size == 1) "that photo" else "those photos"}. It may not be able to see pictures. You can choose another one in Settings, under Brain.")
+                        throw Refused("The model I'm using couldn't open ${if (request.photos.size == 1) "that photo" else "those photos"}. It may not be able to see pictures. You can choose another one in Settings, under Setup.")
                     }
                     if (!began && earlier.isNotEmpty()) {
                         earlier.forEach { one -> one.put("content", one.getJSONArray("content").getJSONObject(0).getString("text")) }; earlier = emptyList()

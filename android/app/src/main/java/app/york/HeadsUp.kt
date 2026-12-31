@@ -114,7 +114,7 @@ object HeadsUp {
     fun pressed(context: Context, intent: Intent) {
         val kind = Kind.entries.firstOrNull { it.name == intent.getStringExtra("kind") }
         when (intent.action) {
-            MUTE -> { kind ?: return; set(context, kind, false); context.getSystemService(NotificationManager::class.java).cancel(NOTICE + kind.ordinal); Chat.add(false, "OK, no more of these: ${kind.label.lowercase()}. You can turn them back on in Settings, under Heads-ups.") }
+            MUTE -> { kind ?: return; set(context, kind, false); context.getSystemService(NotificationManager::class.java).cancel(NOTICE + kind.ordinal); Chat.add(false, "OK, no more of these: ${kind.label.lowercase()}. You can turn them back on in Settings, under Alerts.") }
             READ -> { context.getSystemService(NotificationManager::class.java).cancel(NOTICE + Kind.MORNING.ordinal); work.execute { val said = rundown(context); main.post { Chat.add(false, said); Speaker.say(context, said) } } }
             AUTO -> { context.getSystemService(NotificationManager::class.java).cancel(NOTICE + Kind.HABIT.ordinal)
                 val ask = intent.getStringExtra("ask") ?: return; val days = intent.getIntArrayExtra("days")?.map(DayOfWeek::of)?.toSet() ?: return

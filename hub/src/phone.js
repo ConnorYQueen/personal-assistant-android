@@ -83,7 +83,7 @@ export class Phone {
         // The stop for an earlier request must not catch this one.
         await this.#stopping;
         if (ask.signal.aborted) return;
-        if (!this.onAsk) throw new Error('{name} isn\u2019t connected yet. You can finish that in Settings, under Brain.');
+        if (!this.onAsk) throw new Error('{name} isn\u2019t connected yet. You can finish that in Settings, under Setup.');
         const photos = pictures(message.photos);
         if (!photos) throw new Error('I couldn\u2019t open that photo. Try sending it again.');
         const began = Date.now();

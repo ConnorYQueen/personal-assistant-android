@@ -142,7 +142,7 @@ class Link(private val context: Context, private val run: (String, JSONObject, (
 
     private inner class Listener : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) { main.post { if (webSocket === socket) { attempt = 0; Status.link = CONNECTED } } }
-        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = lost(webSocket, if (response?.code == 401) "The hub refused this pairing" else "Can't reach the VPS")
+        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = lost(webSocket, if (response?.code == 401) "The hub refused this pairing" else "Can't reach your server")
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null); lost(webSocket, "Disconnected") }
 
         override fun onMessage(webSocket: WebSocket, text: String) {

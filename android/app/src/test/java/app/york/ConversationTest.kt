@@ -172,7 +172,7 @@ class ConversationTest {
         assertTrue(Calls.say(unknown).startsWith("It's not one of your contacts. The number is ")); assertEquals("It's Sam.", Calls.say(Calls.Caller("1", "Sam", 0, ringing = true))); assertEquals("They're hiding their number.", Calls.say(Calls.Caller("", null, 0, ringing = true)))
         assertTrue("555" in Calls.question(unknown)!!); assertNull(Calls.question(Calls.Caller("+13055550142", "Sam", 0))); assertNull(Calls.question(Calls.Caller("", null, 0))); assertNull(Calls.question(Calls.Caller("72000", null, 0)))
         assertTrue(Quick.may(app, Quick.What.CALLER, true)); state("OFFHOOK"); assertNotNull(Calls.number); state("IDLE"); assertNull(Calls.number); assertFalse(Quick.may(app, Quick.What.CALLER, true))
-        Chat.handle(app, "who is calling?"); until("permission") { "under Calls" in Chat.lines.last().text }
+        Chat.handle(app, "who is calling?"); until("permission") { "under Alerts" in Chat.lines.last().text }
         assertEquals("A B is open.", Now.clean("A]\nB is open."))
     }
 
